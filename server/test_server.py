@@ -51,6 +51,28 @@ systemctl() { echo "systemctl $*"; }
                     else:
                         self.assertEqual(lines, [])
 
+    @unittest.skipUnless(shutil.which('bash'), 'requires bash')
+    def test_reload_failure_restores_original(self):
+        source = (HERE / 'setup.sh').read_text(encoding='utf8')
+        rollback = source[source.index('if ! systemctl reload'):].split('\nfi\n', 1)[0] + '\nfi'
+        # BSD mv lacks GNU -T. Both destinations here are regular files.
+        rollback = rollback.replace('mv -T', 'mv')
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'backup').write_text('original')
+            (folder / 'config').write_text('candidate')
+            stub = """set -eu
+service=sshd.service work=. config=config backup=backup
+systemctl() { echo "$* $(cat config)"; test "$(cat config)" = original; }
+fail() { exit 1; }
+"""
+            result = sp.run(['bash', '-c', stub + rollback], cwd=tmp,
+                            text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout.splitlines(),
+                             ['reload sshd.service candidate', 'reload sshd.service original'])
+            self.assertEqual((folder / 'config').read_text(), 'original')
+
     @unittest.skipUnless(Path('/usr/sbin/sshd').is_file() and shutil.which('ssh-keygen'), 'requires sshd')
     def test_sshd_policy_on_temporary_config(self):
         source = (HERE / 'setup.sh').read_text(encoding='utf8')
