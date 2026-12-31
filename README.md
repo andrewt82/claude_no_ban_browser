@@ -4,15 +4,16 @@
 
 <h1 align="center">minibrowser для macOS</h1>
 
-Браузер, Claude Code и Claude Desktop используют один набор SSH-профилей. Откройте профиль, проверьте страну выхода и нажмите **Приложения** справа от вкладок. Войти в аккаунт и настроить рабочие файлы можно отдельно для каждого клиента.
+Браузер, Antigravity CLI, Claude Code и Claude Desktop используют один набор SSH-профилей. Откройте профиль, проверьте страну выхода и нажмите **Приложения** справа от вкладок. Войти в аккаунт и настроить рабочие файлы можно отдельно для каждого клиента.
 
-**[Скачать для Apple Silicon и Intel](https://github.com/Rai220/claude_no_ban_browser/releases/download/v1.1.1/minibrowser-1.1.1-macos-universal.zip)** · [SHA-256](https://github.com/Rai220/claude_no_ban_browser/releases/download/v1.1.1/minibrowser-1.1.1-macos-universal.zip.sha256) · [Все выпуски](https://github.com/Rai220/claude_no_ban_browser/releases) · [История изменений](CHANGELOG.md)
+**[Скачать для Apple Silicon и Intel](https://github.com/andrewt82/claude_no_ban_browser/releases/download/v1.2.0/minibrowser-1.2.0-macos-universal.zip)** · [SHA-256](https://github.com/andrewt82/claude_no_ban_browser/releases/download/v1.2.0/minibrowser-1.2.0-macos-universal.zip.sha256) · [Все выпуски](https://github.com/andrewt82/claude_no_ban_browser/releases) · [История изменений](CHANGELOG.md)
 
 **При обновлении с v1.0.0** закройте приложения и замените `minibrowser.app`. В прежнем SSH-профиле выберите **Приложения → Claude Desktop → Обновить…**. Это добавит звуковые устройства даже при той же версии клиента Claude. Запустите Desktop из этой панели и обновите ярлык в Dock, если он указывает на «Claude Desktop — Окно».
 
 | Компонент | Где работает | Маршрут запросов |
 | --- | --- | --- |
 | Браузер | Системный WebKit на Mac | Вкладки используют выбранный SSH-туннель, SOCKS5 или HTTP-прокси |
+| [Antigravity CLI](cli/README.md#antigravity-cli) | Установленный agy в Терминале macOS | SSH-профиль задаёт сеть и часовой пояс. Аккаунт Google и данные общие |
 | [Claude Code — Терминал](cli/README.md) | Нативный клиент в Терминале macOS | Внешние запросы идут через прокси SSH-профиля. Доступ к локальным TCP-портам задаётся явно |
 | [Claude Desktop](desktop/README.md) | Отдельное окно macOS и контейнер Podman | Все разрешённые внешние соединения и DNS идут через SSH. Локальные соединения остаются внутри контейнера |
 
@@ -28,7 +29,7 @@
 
    ```sh
    cd ~/Downloads
-   shasum -a 256 -c minibrowser-1.1.1-macos-universal.zip.sha256
+   shasum -a 256 -c minibrowser-1.2.0-macos-universal.zip.sha256
    ```
 
 2. Распакуйте архив и перенесите **minibrowser.app целиком** в `/Applications`. Внутри находится отдельное приложение для окна Desktop. Откройте minibrowser.
@@ -60,7 +61,7 @@
 | `us_harness` | США (`US`) | `America/New_York` | `./cli/claude_us` |
 | `uae_harness` | ОАЭ (`AE`) | `Asia/Dubai` | `./cli/claude_uae` |
 
-Для обеих программ подходит любой действующий SSH-профиль. Достаточно одного сервера. Пункты SOCKS5 и HTTP без авторизации предназначены для браузера. HTTP-прокси должен поддерживать CONNECT.
+Для всех приложений подходит любой действующий SSH-профиль. Достаточно одного сервера. Пункты SOCKS5 и HTTP без авторизации предназначены для браузера. HTTP-прокси должен поддерживать CONNECT.
 
 ### Если сервера ещё нет
 
@@ -72,7 +73,7 @@
 
 [Подробная инструкция и ручная настройка сервера](server/README.md) · [Скрипт для VM](server/setup.sh)
 
-## Три компонента через один туннель
+## Приложения через один туннель
 
 Откройте нужный SSH-профиль и нажмите **Приложения**. Проверьте имя профиля в заголовке. В выбранной карточке нажмите **Установить…** и подтвердите **Установить через SSH**. Браузер подготовит недостающие компоненты и клиент. Прогресс виден в панели и рядом с кнопкой **Приложения**.
 
