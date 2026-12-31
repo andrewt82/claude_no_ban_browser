@@ -15,7 +15,7 @@ DIST = ROOT / 'target' / 'dist'
 CARGO = ROOT / 'Cargo.toml'
 LOCK = ROOT / 'Cargo.lock'
 CHANGELOG = ROOT / 'CHANGELOG.md'
-PROJECT = 'https://github.com/Rai220/claude_no_ban_browser'
+PROJECT = 'https://github.com/andrewt82/claude_no_ban_browser'
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)'
 VERSION = re.compile(rf'^version = "({SEMVER})"$', re.MULTILINE)
 LOCKED = re.compile(rf'^name = "minibrowser"\nversion = "({SEMVER})"$', re.MULTILINE)

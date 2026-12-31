@@ -4,6 +4,28 @@
 
 - Мастер настройки SSH-сервера теперь поддерживает AlmaLinux 9.
 
+## v1.1.2
+
+### Добавлено
+
+- Поддержка AlmaLinux 9 для настройки SSH-сервера.
+- Автоматическое определение дистрибутива.
+- Поддержка пакетного менеджера DNF.
+- Поддержка службы sshd.service.
+- Проверка совместимости криптополитики с Ed25519.
+
+### Улучшено
+
+- Мастер настройки SSH-сервера.
+- Документация по установке и восстановлению.
+- Автоматические тесты установки и отката конфигурации.
+
+### Совместимость
+
+- macOS 14+
+- Apple Silicon и Intel
+- Ubuntu, Debian, AlmaLinux 9
+
 ## v1.1.1
 
 **[Скачать для macOS 14+ · Apple Silicon и Intel](https://github.com/Rai220/claude_no_ban_browser/releases/download/v1.1.1/minibrowser-1.1.1-macos-universal.zip)** · [SHA-256](https://github.com/Rai220/claude_no_ban_browser/releases/download/v1.1.1/minibrowser-1.1.1-macos-universal.zip.sha256)
