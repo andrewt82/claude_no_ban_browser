@@ -1,4 +1,4 @@
-//! Native Claude Code. Profile settings and version pins stay independent
+//! Native terminal clients. Profile settings and version pins stay independent
 //! from other Claude installations. Desktop alone uses Podman.
 mod install;
 pub(crate) mod proxy;
@@ -15,6 +15,77 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Client {
+    Claude,
+    Agy,
+}
+impl Client {
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Claude => "--cli",
+            Self::Agy => "--agy",
+        }
+    }
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Claude => "--project",
+            Self::Agy => "--cwd",
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Self::Claude => TERMINAL,
+            Self::Agy => "Antigravity CLI — Терминал",
+        }
+    }
+}
+
+pub fn agy_binary() -> Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let path = dirs::home_dir()
+        .ok_or("Нет домашней папки")?
+        .join(".local/bin/agy");
+    let meta = path
+        .symlink_metadata()
+        .map_err(|_| "Установите Antigravity CLI в ~/.local/bin/agy.")?;
+    const GOOGLE_CLI: &str =
+        r#"=anchor apple generic and identifier "cli" and certificate leaf[subject.OU] = "EQHXZ8M8AV""#;
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.mode() & 0o100 == 0
+        || meta.mode() & 0o022 != 0
+        || !Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict", "--all-architectures", "-R", GOOGLE_CLI])
+            .arg(&path)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    {
+        return Err("Не удалось подтвердить права или подпись Google для agy.".into());
+    }
+    Ok(path)
+}
+
+pub fn agy_version() -> Result<String> {
+    let path = agy_binary()?;
+    let out = Command::new("/usr/bin/sandbox-exec")
+        .args([
+            "-p",
+            "(version 1)(allow default)(deny network*)(deny file-write*)",
+        ])
+        .arg(path)
+        .arg("--version")
+        .env_clear()
+        .current_dir("/")
+        .output()
+        .map_err(|_| "Ошибка запуска agy")?;
+    let v = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() || version(v.trim()).is_none() {
+        return Err("Не удалось проверить версию agy.".into());
+    }
+    Ok(v.trim().into())
+}
 
 const TERMINAL: &str = "Claude Code — Терминал";
 const USAGE: &str = "minibrowser --cli ИМЯ [--project ПАПКА] [--local-port ПОРТ] [--] [аргументы Claude Code]\nminibrowser --cli ИМЯ --network-test | --check-update | --update | --install ВЕРСИЯ";
@@ -72,18 +143,21 @@ fn project_path(path: &Path) -> Result<String> {
     Ok(text.into())
 }
 
-fn options(args: &[String]) -> Result<Options> {
-    let (name, mut rest) = args.split_first().ok_or(USAGE)?;
+fn options(client: Client, args: &[String]) -> Result<Options> {
+    let usage = match client {
+        Client::Claude => USAGE,
+        Client::Agy => "minibrowser --agy ИМЯ [--cwd ПАПКА] [--local-port ПОРТ] [--] [аргументы agy]",
+    };
+    let (name, mut rest) = args.split_first().ok_or(usage)?;
     profile::validate_name(name)?;
     let mut store = None;
     let mut project = None;
     let mut local_ports = Vec::new();
-    while matches!(
-        rest.first().map(String::as_str),
-        Some("--store-id" | "--project" | "--project-ro" | "--local-port")
-    ) {
+    while rest.first().is_some_and(|s| {
+        s == client.folder() || matches!(s.as_str(), "--store-id" | "--project-ro" | "--local-port")
+    }) {
         let [flag, value, tail @ ..] = rest else {
-            return Err(USAGE.into());
+            return Err(usage.into());
         };
         match flag.as_str() {
             "--store-id" if store.is_none() && uuid::Uuid::parse_str(value).is_ok() => {
@@ -94,7 +168,7 @@ fn options(args: &[String]) -> Result<Options> {
                     "У нативного CLI нет режима монтирования только для чтения. Запуск отменён.".into(),
                 );
             }
-            "--project" if !value.is_empty() && project.is_none() => {
+            "--project" | "--cwd" if !value.is_empty() && project.is_none() => {
                 project = Some(project_path(Path::new(value))?)
             }
             "--local-port" if local_ports.len() < 32 => {
@@ -107,23 +181,26 @@ fn options(args: &[String]) -> Result<Options> {
                     local_ports.push(port);
                 }
             }
-            _ => return Err(USAGE.into()),
+            _ => return Err(usage.into()),
         }
         rest = tail;
     }
     let action = match rest.first().map(String::as_str) {
         Some("--network-test") if rest.len() == 1 => Action::Test,
+        Some("--update" | "--install" | "--check-update") if client == Client::Agy => {
+            return Err("Обновляйте agy отдельно от minibrowser.".into());
+        }
         Some("--update") if rest.len() == 1 => Action::Update,
         Some("--check-update") if rest.len() == 1 => Action::Check,
         Some("--install") if rest.len() == 2 && version(&rest[1]).is_some() => {
             Action::Install(rest[1].clone())
         }
-        Some("--network-test" | "--update" | "--check-update" | "--install") => return Err(USAGE.into()),
+        Some("--network-test" | "--update" | "--check-update" | "--install") => return Err(usage.into()),
         Some("--") => Action::Run(rest[1..].to_vec()),
         _ => Action::Run(rest.to_vec()),
     };
     if (project.is_some() || !local_ports.is_empty()) && !matches!(action, Action::Run(_)) {
-        return Err(USAGE.into());
+        return Err(usage.into());
     }
     Ok(Options {
         name: name.clone(),
@@ -154,6 +231,7 @@ pub fn install(ctx: &Context) -> Result<String> {
 }
 
 fn execute(
+    client: Client,
     ctx: Arc<Context>,
     binary: &Path,
     project: Option<&str>,
@@ -161,25 +239,38 @@ fn execute(
     local_ports: &[u16],
 ) -> Result<i32> {
     let base = profile_dir(&ctx.profile)?;
-    let config = base.join("config");
+    let config = if client == Client::Claude {
+        base.join("config")
+    } else {
+        base.clone()
+    };
     apps::private(&base)?;
-    apps::private(&config)?;
+    if client == Client::Claude {
+        apps::private(&config)?;
+    }
     let relay = Proxy::start(ctx.clone())?;
     relay.preflight(&ctx, &config)?;
-    let login = matches!(args,[a,b,..] if a=="auth" && b=="login");
-    let mut cmd = relay.sandbox(&config, &ctx.zone()?, login, local_ports)?;
+    // agy starts a loopback listener even for the models subcommand.
+    let listen_local = client == Client::Agy || matches!(args,[a,b,..] if a=="auth" && b=="login");
+    let mut cmd = relay.sandbox(&config, &ctx.zone()?, listen_local, local_ports)?;
+    if client == Client::Agy {
+        for key in ["CLAUDE_CONFIG_DIR", "DISABLE_UPDATES", "DISABLE_AUTOUPDATER"] {
+            cmd.env_remove(key);
+        }
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
+    }
     cmd.arg(binary).args(args);
     if let Some(path) = project {
         cmd.current_dir(path).env("PWD", path);
     }
     let mut child = cmd
         .spawn()
-        .map_err(|_| "Не удалось запустить нативный Claude Code в песочнице macOS.")?;
+        .map_err(|_| "Не удалось запустить клиент в песочнице macOS.")?;
     let mut offline = None;
     loop {
         if let Some(status) = child
             .try_wait()
-            .map_err(|_| "Не удалось проверить процесс Claude Code.")?
+            .map_err(|_| "Не удалось проверить процесс клиента.")?
         {
             return Ok(status
                 .code()
@@ -193,7 +284,7 @@ fn execute(
             if lost.elapsed() > Duration::from_secs(120) || !crate::desktop_tunnel::unchanged(&ctx.profile) {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Подключение SSH недоступно или профиль изменён. Claude Code остановлен.".into());
+                return Err("Подключение SSH недоступно или профиль изменён. Клиент остановлен.".into());
             }
         } else if offline.take().is_some() {
             eprintln!("SSH восстановлен.");
@@ -202,8 +293,8 @@ fn execute(
     }
 }
 
-pub fn main(args: &[String]) -> Result<i32> {
-    let opts = options(args)?;
+pub fn main(client: Client, args: &[String]) -> Result<i32> {
+    let opts = options(client, args)?;
     let profile = Profile::load(&opts.name)?;
     if opts.store.as_ref().is_some_and(|id| id != &profile.store_id) {
         return Err("SSH-профиль заменён. Создайте команду заново для нужного профиля.".into());
@@ -215,6 +306,16 @@ pub fn main(args: &[String]) -> Result<i32> {
             Proxy::start(ctx.clone())?.test(&ctx, dir.path())?;
         }
         Action::Run(argv) => {
+            if client == Client::Agy {
+                return execute(
+                    client,
+                    ctx,
+                    &agy_binary()?,
+                    opts.project.as_deref(),
+                    argv,
+                    &opts.local_ports,
+                );
+            }
             let existing = install::current(&ctx.profile)?;
             let (_, file) = if let Some(pair) = existing {
                 pair
@@ -227,7 +328,14 @@ pub fn main(args: &[String]) -> Result<i32> {
                 install(&ctx)?;
                 install::current(&ctx.profile)?.ok_or(MISSING)?
             };
-            return execute(ctx, &file, opts.project.as_deref(), argv, &opts.local_ports);
+            return execute(
+                client,
+                ctx,
+                &file,
+                opts.project.as_deref(),
+                argv,
+                &opts.local_ports,
+            );
         }
         mode => {
             let release = if let Action::Install(v) = mode {
@@ -248,43 +356,45 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-fn prefix(exe: &str, p: &Profile, home: Option<&str>) -> String {
+fn prefix(client: Client, exe: &str, p: &Profile, home: Option<&str>) -> String {
     let mut command = "/usr/bin/env -u MINIBROWSER_HOME".to_owned();
     if let Some(home) = home {
         command += &format!(" {}", quote(&format!("MINIBROWSER_HOME={home}")));
     }
     command += &format!(
-        " {} --cli {} --store-id {}",
+        " {} {} {} --store-id {}",
         quote(exe),
+        client.flag(),
         quote(&p.name),
         quote(&p.store_id)
     );
     command
 }
 
-fn script(exe: &str, p: &Profile, project: Option<&str>, home: Option<&str>) -> String {
-    let mut command = prefix(exe, p, home);
+fn script(client: Client, exe: &str, p: &Profile, project: Option<&str>, home: Option<&str>) -> String {
+    let mut command = prefix(client, exe, p, home);
     if let Some(folder) = project {
-        command += &format!(" --project {}", quote(folder));
+        command += &format!(" {} {}", client.folder(), quote(folder));
     }
+    let title = client.title();
     format!(
         r#"#!/bin/sh
 /bin/unlink "$0"
 cd / || exit 1
 /bin/rmdir "${{0%/*}}"
-printf '\033]0;%s\007' '{TERMINAL}'
+printf '\033]0;%s\007' '{title}'
 exec {command}
 "#
     )
 }
 
-fn command_file(command: &str) -> io::Result<(tempfile::TempDir, PathBuf)> {
+fn command_file(client: Client, command: &str) -> io::Result<(tempfile::TempDir, PathBuf)> {
     // Keep the recognizable name even when multiple windows start together.
     let dir = tempfile::Builder::new()
         .prefix("mb-cli-")
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()?;
-    let path = dir.path().join(format!("{TERMINAL}.command"));
+    let path = dir.path().join(format!("{}.command", client.title()));
     let mut file = OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -294,8 +404,8 @@ fn command_file(command: &str) -> io::Result<(tempfile::TempDir, PathBuf)> {
     Ok((dir, path))
 }
 
-pub fn terminal(p: &Profile, project: Option<&Path>) -> Result<()> {
-    const ERROR: &str = "Не удалось открыть Terminal для Claude Code.";
+pub fn terminal(client: Client, p: &Profile, project: Option<&Path>) -> Result<()> {
+    const ERROR: &str = "Не удалось открыть Terminal.";
     if !crate::desktop_tunnel::unchanged(p) {
         return Err("Профиль SSH изменён.".into());
     }
@@ -304,7 +414,7 @@ pub fn terminal(p: &Profile, project: Option<&Path>) -> Result<()> {
     let path = if let Some(project) = project {
         project
     } else {
-        work = profile_dir(p)?.join("work");
+        work = profile_dir(p)?.join(if client == Client::Agy { "agy-work" } else { "work" });
         apps::private(&work)?;
         &work
     };
@@ -320,12 +430,13 @@ pub fn terminal(p: &Profile, project: Option<&Path>) -> Result<()> {
         })
         .transpose()?;
     let command = script(
+        client,
         executable.to_str().ok_or(ERROR)?,
         p,
         folder.as_deref(),
         home.as_deref(),
     );
-    let (dir, path) = command_file(&command).map_err(|_| ERROR)?;
+    let (dir, path) = command_file(client, &command).map_err(|_| ERROR)?;
     if Command::new("/usr/bin/open")
         .args(["-a", "/System/Applications/Utilities/Terminal.app"])
         .arg(&path)
@@ -346,7 +457,18 @@ mod tests {
     use std::os::unix::fs::MetadataExt;
 
     fn parse(args: &[&str]) -> Result<Options> {
-        options(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        options(
+            Client::Claude,
+            &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn agy_project_is_not_a_directory() {
+        let args = ["vg", "--project", "remote-name"].map(String::from);
+        let parsed = options(Client::Agy, &args).unwrap();
+        assert!(parsed.project.is_none());
+        assert!(matches!(parsed.action,Action::Run(v) if v==args[1..]));
     }
 
     #[test]
@@ -404,8 +526,14 @@ mod tests {
             user_agent: None,
         };
         // The fixture substitutes a no-op for the browser. No Terminal or SSH.
-        let command = script("/usr/bin/true", &p, Some("/a b'; echo unexpected; #"), None);
-        let (dir, path) = command_file(&command).unwrap();
+        let command = script(
+            Client::Claude,
+            "/usr/bin/true",
+            &p,
+            Some("/a b'; echo unexpected; #"),
+            None,
+        );
+        let (dir, path) = command_file(Client::Claude, &command).unwrap();
         assert_eq!(path.file_name().unwrap(), "Claude Code — Терминал.command");
         assert_eq!(dir.path().metadata().unwrap().mode() & 0o777, 0o700);
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o700);

@@ -1,5 +1,5 @@
 //! Persistent, per-profile terminal commands. No SSH parameters or secrets in the file.
-use super::prefix;
+use super::{Client, prefix};
 use crate::{
     apps::Result,
     desktop_tunnel,
@@ -10,14 +10,15 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-const INVALID: &str = "Имя должно начинаться с claude_ или claude- и содержать латинские буквы, цифры, дефис или подчёркивание. До 64 символов.";
+const INVALID: &str = "Имя должно начинаться с префикса выбранного клиента (claude_ или agy_) и содержать латинские буквы, цифры, дефис или подчёркивание. До 64 символов.";
 const DIR: &str = "Не удалось безопасно открыть ~/.local/bin. Проверьте владельца папки и права на запись.";
-const SAVE: &str = "Не удалось сохранить команду Claude Code.";
+const SAVE: &str = "Не удалось сохранить команду клиента.";
 
-fn check_name(name: &str) -> Result<()> {
+fn check_name(client: Client, name: &str) -> Result<()> {
+    let stem = if client == Client::Agy { "agy" } else { "claude" };
     let tail = name
-        .strip_prefix("claude_")
-        .or_else(|| name.strip_prefix("claude-"))
+        .strip_prefix(stem)
+        .and_then(|s| s.strip_prefix(['_', '-']))
         .ok_or(INVALID)?;
     if tail.is_empty()
         || name.len() > 64
@@ -49,22 +50,28 @@ fn safe_dir(p: &Path) -> Result<()> {
     Ok(())
 }
 
-fn script(p: &Profile) -> Result<String> {
+fn script(client: Client, p: &Profile) -> Result<String> {
     let bin = std::env::current_exe().map_err(|_| SAVE)?;
     let root = std::env::var_os("MINIBROWSER_HOME")
         .map(|_| profile::base_dir().canonicalize().map_err(|_| SAVE))
         .transpose()?;
     let command = prefix(
+        client,
         bin.to_str().ok_or(SAVE)?,
         p,
         root.as_ref().map(|r| r.to_str().ok_or(SAVE)).transpose()?,
     );
+    let label = if client == Client::Agy {
+        "Antigravity CLI"
+    } else {
+        "Claude Code"
+    };
     Ok(format!(
-        "#!/bin/sh\n# minibrowser: native Claude Code\nexec {command} \"$@\"\n"
+        "#!/bin/sh\n# minibrowser: native {label}\nexec {command} \"$@\"\n"
     ))
 }
 
-fn base_name(p: &Profile) -> String {
+fn base_name(client: Client, p: &Profile) -> String {
     let region = p.identity.as_ref().map(|i| i.country.as_str()).unwrap_or("");
     let stem = match (p.name.as_str(), region) {
         ("us_harness", "US") | ("us", "US") => "us",
@@ -84,7 +91,11 @@ fn base_name(p: &Profile) -> String {
             region.to_ascii_lowercase()
         };
     }
-    format!("claude_{clean}")
+    if client == Client::Agy {
+        format!("agy_{clean}")
+    } else {
+        format!("claude_{clean}")
+    }
 }
 
 fn owned(path: &Path, content: &str) -> bool {
@@ -107,10 +118,10 @@ fn elsewhere(name: &str, dir: &Path) -> bool {
         .any(|d| d.is_absolute() && d != dir && d.join(name).symlink_metadata().is_ok())
 }
 
-pub fn suggestion(p: &Profile) -> String {
-    let base = base_name(p);
+pub fn suggestion(client: Client, p: &Profile) -> String {
+    let base = base_name(client, p);
     let Ok(dir) = directory() else { return base };
-    let expected = script(p).ok();
+    let expected = script(client, p).ok();
     for n in 0..100 {
         let name = match n {
             0 => base.clone(),
@@ -128,7 +139,6 @@ pub fn suggestion(p: &Profile) -> String {
 }
 
 fn publish(dir: &Path, name: &str, content: &str) -> Result<PathBuf> {
-    check_name(name)?;
     let dest = dir.join(name);
     if owned(&dest, content) {
         return Ok(dest);
@@ -190,8 +200,8 @@ fn append_path_if_missing(f: &mut fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn create(p: &Profile, name: &str, path_for_zsh: bool) -> Result<String> {
-    check_name(name)?;
+pub fn create(client: Client, p: &Profile, name: &str, path_for_zsh: bool) -> Result<String> {
+    check_name(client, name)?;
     if !desktop_tunnel::unchanged(p) {
         return Err("Нужен действующий SSH-профиль minibrowser.".into());
     }
@@ -200,7 +210,7 @@ pub fn create(p: &Profile, name: &str, path_for_zsh: bool) -> Result<String> {
         safe_dir(dir.parent().ok_or(DIR)?)?;
     }
     safe_dir(&dir)?;
-    let path = publish(&dir, name, &script(p)?)?;
+    let path = publish(&dir, name, &script(client, p)?)?;
     let mut message = format!("Команда {name} готова. Файл — {}", path.display());
     if path_for_zsh && std::env::var_os("MINIBROWSER_HOME").is_none() {
         let rc = dirs::home_dir().ok_or(DIR)?.join(".zshrc");
@@ -213,17 +223,17 @@ pub fn create(p: &Profile, name: &str, path_for_zsh: bool) -> Result<String> {
     Ok(message)
 }
 
-pub fn create_from_args(args: &[String]) -> Result<i32> {
+pub fn create_from_args(client: Client, args: &[String]) -> Result<i32> {
     let [name, rest @ ..] = args else {
         return Err("Укажите имя SSH-профиля.".into());
     };
     let p = Profile::load(name)?;
     let command = match rest {
-        [] => suggestion(&p),
+        [] => suggestion(client, &p),
         [cmd] => cmd.clone(),
-        _ => return Err("Использование: minibrowser --create-command ПРОФИЛЬ [ИМЯ]".into()),
+        _ => return Err("Укажите SSH-профиль и одно необязательное имя команды.".into()),
     };
-    println!("{}", create(&p, &command, false)?);
+    println!("{}", create(client, &p, &command, false)?);
     Ok(0)
 }
 
@@ -295,7 +305,7 @@ mod tests {
     #[test]
     fn reject_unrelated_commands_paths_and_shell_syntax() {
         for good in ["claude_us", "claude-uae", "claude_X2"] {
-            assert!(check_name(good).is_ok())
+            assert!(check_name(Client::Claude, good).is_ok())
         }
         for invalid in [
             "",
@@ -310,7 +320,7 @@ mod tests {
             "claude_a\nb",
             &"claude_x".repeat(9),
         ] {
-            assert!(check_name(invalid).is_err(), "{invalid}");
+            assert!(check_name(Client::Claude, invalid).is_err(), "{invalid}");
         }
     }
     #[test]

@@ -59,7 +59,7 @@ function test() {
       desktop: false, cli: false, message: "", error: false, ...changes});
   }
   expect({cmd: "ready"});
-  assert.equal((html.match(/<section class="appCard">/g) || []).length, 2);
+  assert.equal((html.match(/<section class="appCard">/g) || []).length, 3);
   assert.match(html, /Claude Code — Терминал/);
   assert.ok(html.includes("<strong>Claude Desktop</strong>"));
   assert.match(html, /macOS 14\+.*Homebrew.*Podman нужен только для Desktop/);
@@ -201,6 +201,20 @@ function test() {
   click("appsAccept");
   expect();
 
+  status({agy:"1.5.20", agyName:"agy_us"});
+  click("agyOpen");
+  expect({cmd:"appOpen", app:"agy"});
+  status({agy:"1.5.20"});
+  click("agyProject");
+  click("appsAccept");
+  expect({cmd:"appOpen", app:"agy-project"});
+  status({agy:"1.5.20", agyName:"agy_us"});
+  click("agyCommand");
+  assert.equal(nodes.commandName.value,"agy_us");
+  click("appsAccept");
+  expect({cmd:"appAgyCommand",name:"agy_us",zshPath:false});
+  status();
+  assert.ok(nodes.agyOpen.hidden && nodes.agyCommand.disabled);
   ctx.innerWidth = 480;
   ctx.onresize();
   assert.equal(heights.at(-1), 320);

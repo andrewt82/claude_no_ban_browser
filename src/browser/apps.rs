@@ -1,5 +1,6 @@
 //! Only the trusted toolbar may submit actions. Profiles and executable paths come from Rust.
 use super::{App, NetState, Profile, UserEvent, js, json};
+use crate::mac_cli::Client;
 use crate::{
     apps::{self, Context, Reporter},
     mac_cli, mac_desktop,
@@ -12,6 +13,8 @@ pub(super) struct State {
     busy: &'static str,
     desktop: bool,
     cli: bool,
+    agy: Option<String>,
+    agy_error: String,
     message: String,
     downloaded: Option<u64>,
     total: Option<u64>,
@@ -31,6 +34,7 @@ pub(super) struct Update {
     error: bool,
     desktop: Option<bool>,
     cli: Option<bool>,
+    agy: Option<Result<String, String>>,
 }
 
 impl State {
@@ -64,6 +68,8 @@ fn action(cmd: &str, target: &str) -> Option<(&'static str, &'static str)> {
         ("appInstall", "desktop") => ("install-desktop", "desktop"),
         ("appOpen", "desktop") => ("open-desktop", "desktop"),
         ("appInstall", "cli") => ("install-cli", "cli"),
+        ("appOpen", "agy") => ("open-agy", "agy"),
+        ("appOpen", "agy-project") => ("agy-project", "agy"),
         ("appOpen", "cli") => ("open-cli", "cli"),
         ("appOpen", "project") => ("open-project", "cli"),
         _ => return None,
@@ -82,14 +88,16 @@ impl App {
             "downloaded": s.downloaded, "total": s.total,
             "log": s.log.join("\n"),
             "desktop": s.desktop, "cli": s.cli,
-            "commandName": mac_cli::wrappers::suggestion(&self.profile),
+            "agy": s.agy, "agyError": s.agy_error,
+            "agyName": mac_cli::wrappers::suggestion(Client::Agy, &self.profile),
+            "commandName": mac_cli::wrappers::suggestion(Client::Claude, &self.profile),
         });
         self.ui(format!("ui.apps({})", js(info)));
     }
 
-    pub(super) fn create_command(&mut self, name: &str, path_for_zsh: bool) {
+    pub(super) fn create_command(&mut self, client: Client, name: &str, path_for_zsh: bool) {
         if self.apps.busy.is_empty() && self.net == NetState::Ok && self.profile.proxy.is_ssh() {
-            let result = mac_cli::wrappers::create(&self.profile, name, path_for_zsh);
+            let result = mac_cli::wrappers::create(client, &self.profile, name, path_for_zsh);
             self.apps.error = result.is_err();
             self.apps.message = result.unwrap_or_else(|e| e);
         }
@@ -104,7 +112,7 @@ impl App {
             self.apps_status();
             return;
         }
-        let project = if task == "open-project" {
+        let project = if matches!(task, "open-project" | "agy-project") {
             match crate::key_picker::choose_project(&self.pages.window) {
                 Ok(Some(folder)) => Some(folder),
                 result => {
@@ -201,6 +209,10 @@ impl App {
         if let Some(value) = update.desktop {
             self.apps.desktop = value;
         }
+        if let Some(result) = update.agy {
+            self.apps.agy_error = result.as_ref().err().cloned().unwrap_or_default();
+            self.apps.agy = result.ok();
+        }
         if let Some(value) = update.cli {
             self.apps.cli = value;
         }
@@ -252,12 +264,17 @@ fn run(
     if task == "open-desktop" {
         apps::open_window(&profile)?;
         out.message = "Открываю Claude Desktop…".into();
+    } else if matches!(task, "open-agy" | "agy-project") {
+        mac_cli::agy_binary()?;
+        mac_cli::terminal(Client::Agy, &profile, project)?;
+        out.message = "Открываю Antigravity CLI…".into();
     } else if matches!(task, "open-cli" | "open-project") {
-        mac_cli::terminal(&profile, project)?;
+        mac_cli::terminal(Client::Claude, &profile, project)?;
         out.message = "Открываю Claude Code — Терминал…".into();
     } else {
         match task {
             "status" => {
+                out.agy = Some(mac_cli::agy_version());
                 out.cli = Some(mac_cli::installed(&profile));
                 out.desktop = Some(mac_desktop::installed(&apps::resources()?)?);
             }

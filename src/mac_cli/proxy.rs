@@ -211,12 +211,18 @@ impl Proxy {
         command
     }
 
-    pub fn sandbox(&self, config: &Path, zone: &str, login: bool, local_ports: &[u16]) -> Result<Command> {
+    pub fn sandbox(
+        &self,
+        config: &Path,
+        zone: &str,
+        listen_local: bool,
+        local_ports: &[u16],
+    ) -> Result<Command> {
         let home = dirs::home_dir()
             .ok_or(DENIED)?
             .canonicalize()
             .map_err(|_| DENIED)?;
-        Ok(self.sandbox_for(&home, config, zone, login, local_ports))
+        Ok(self.sandbox_for(&home, config, zone, listen_local, local_ports))
     }
 
     fn sandbox_for(
@@ -224,7 +230,7 @@ impl Proxy {
         home: &Path,
         config: &Path,
         zone: &str,
-        login: bool,
+        listen_local: bool,
         local_ports: &[u16],
     ) -> Command {
         let mut policy = self.network_policy();
@@ -234,7 +240,7 @@ impl Proxy {
                              (subpath (param "USER_DESKTOP")))
 "#,
         );
-        if login {
+        if listen_local {
             policy.push_str("(allow network-inbound (local tcp \"localhost:*\"))\n");
         }
         for port in local_ports {
@@ -323,7 +329,7 @@ impl Proxy {
         if !online && matches!(out.status.code(), Some(22 | 56)) && out.stdout == b"502 000" {
             return Ok(());
         }
-        Err("Не подтверждён выход через SSH или блокировка при обрыве. Claude Code не запущен.".into())
+        Err("Не подтверждён выход через SSH или блокировка при обрыве. Клиент не запущен.".into())
     }
 
     pub fn preflight(&self, ctx: &Context, config: &Path) -> Result<()> {
@@ -397,7 +403,7 @@ pub fn probe_direct() -> Result<i32> {
         .to_socket_addrs()
         .is_ok_and(|mut a| a.next().is_some())
     {
-        return Err("Системный резолвер вернул адрес example.com в песочнице Claude Code.".into());
+        return Err("Системный резолвер вернул адрес example.com в песочнице CLI.".into());
     }
     Ok(0)
 }
@@ -484,9 +490,9 @@ exit 1"#,
         let (relay, server, other) = (listener(), listener(), listener());
         let port = |listener: &TcpListener| listener.local_addr().unwrap().port();
         let proxy = proxy(port(&relay));
-        let connect = |dest: &TcpListener, ports: &[u16]| {
+        let connect = |dest: &TcpListener, ports: &[u16], listen_local| {
             proxy
-                .sandbox_for(home.path(), home.path(), "UTC", false, ports)
+                .sandbox_for(home.path(), home.path(), "UTC", listen_local, ports)
                 .args([
                     "/usr/bin/nc",
                     "-z",
@@ -500,10 +506,11 @@ exit 1"#,
                 .status
                 .success()
         };
-        assert!(connect(&relay, &[]));
-        assert!(!connect(&server, &[]));
-        assert!(connect(&server, &[port(&server)]));
-        assert!(!connect(&other, &[port(&server)]));
+        assert!(connect(&relay, &[], false));
+        assert!(!connect(&server, &[], false));
+        assert!(!connect(&server, &[], true));
+        assert!(connect(&server, &[port(&server)], true));
+        assert!(!connect(&other, &[port(&server)], true));
     }
 
     #[test]

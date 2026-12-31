@@ -197,7 +197,7 @@
           <label for="commandName"><code>~/.local/bin/</code><input id="commandName" aria-label="Имя команды" maxlength="64" autocomplete="off" spellcheck="false" placeholder="claude_work"></label>
           <label class="pathOption"><input type="checkbox" id="zshPath"> Добавить ~/.local/bin в PATH для новых окон zsh (дополнить ~/.zshrc)</label>
           <small id="commandHint" class="mut">Имя начинается с claude_ или claude-. Существующие файлы останутся без изменений.</small>
-          <small class="mut">Команда запускает нативный Claude Code в текущей папке. Ему доступны файлы вашего пользователя Mac. Вход отдельный для каждого профиля.</small>
+          <small id="commandScope" class="mut">Команда запускает нативный Claude Code в текущей папке. Ему доступны файлы вашего пользователя Mac. Вход отдельный для каждого профиля.</small>
         </div>
         <button id="appsCancel">Отмена</button>
         <button class="pri" id="appsAccept">Установить через SSH</button>
@@ -216,6 +216,16 @@
             <button class="hidden" id="projectOpen">С папкой…</button>
             <button disabled id="cliInstall">Установить…</button>
             <button id="commandCreate" disabled>Создать команду…</button>
+          </div>
+        </section>
+        <section class="appCard">
+          <div class="appTitle"><strong>Antigravity CLI — Терминал</strong><span id="agyStatus"></span></div>
+          <div class="mut">Общий вход Google, настройки и история установленного agy. SSH-профиль задаёт сеть и часовой пояс.</div>
+          <div class="mut" id="agyError"></div>
+          <div class="appActions">
+            <button class="pri hidden" id="agyOpen">Открыть терминал</button>
+            <button class="hidden" id="agyProject">С папкой…</button>
+            <button class="hidden" id="agyCommand">Создать команду…</button>
           </div>
         </section>
         <section class="appCard">
@@ -381,13 +391,14 @@ function readIdentity(prefix) {
 }
 
 // Приложения доступны только в локальной панели. Профиль и параметры запуска выбирает Rust.
-const appNames = { cli: "Claude Code", desktop: "Claude Desktop" };
+const appNames = { agy: "Antigravity CLI", cli: "Claude Code", desktop: "Claude Desktop" };
 
 let appState = {};
 let confirming = ""; // Установка, выбор папки или создание команды.
 
+let terminalClient = "cli";
 function appClient(target) {
-  return target === "project" || target === "command" ? "cli" : target;
+  return target === "project" || target === "command" ? terminalClient : target;
 }
 
 function appsVisible() {
@@ -397,7 +408,7 @@ function appsVisible() {
 function canUseApp(app) {
   const s = appState;
   return appsVisible() && !blocked && s.ssh && s.ready && !s.busy &&
-    (app === "desktop" || app === "cli");
+    (app === "desktop" || app === "cli" || (app === "agy" && !!s.agy));
 }
 
 let operationStart = 0;
@@ -436,7 +447,7 @@ function downloadMeter(s) {
 
 function validCommand() {
   const name = $("commandName").value || "";
-  return /^claude[_-][a-zA-Z0-9_-]{1,57}$/.test(name);
+  return terminalClient === "agy" ? /^agy[_-][a-zA-Z0-9_-]{1,60}$/.test(name) : /^claude[_-][a-zA-Z0-9_-]{1,57}$/.test(name);
 }
 
 function renderApps() {
@@ -456,7 +467,7 @@ function renderApps() {
     $("appsQuestion").textContent = "Команда для SSH-профиля «" + s.profile + "»";
     $("appsAccept").textContent = "Создать";
   } else if (confirming === "project") {
-    $("appsQuestion").textContent = "Claude Code запустится в выбранной папке и сможет читать и изменять файлы с правами пользователя Mac.";
+    $("appsQuestion").textContent = appNames[terminalClient] + " запустится в выбранной папке и сможет читать и изменять файлы с правами пользователя Mac.";
     $("appsAccept").textContent = "Выбрать папку…";
   } else if (confirming) {
     $("appsQuestion").textContent = "Скачать " + (s[confirming] ? "обновление " : "") + appNames[confirming] +
@@ -477,6 +488,15 @@ function renderApps() {
     status.classList.toggle("installed", installed && !s.busy);
     open.classList.toggle("hidden", !installed);
     open.disabled = !enabled || !installed;
+    if (app === "agy") {
+      if (installed && !s.busy) status.textContent = "Версия " + s.agy;
+      $("agyError").textContent = s.agyError || "";
+      for (const id of ["agyProject", "agyCommand"]) {
+        $(id).classList.toggle("hidden", !installed);
+        $(id).disabled = !enabled;
+      }
+      continue;
+    }
     install.classList.toggle("pri", !installed);
     install.textContent = installed ? "Обновить…" : "Установить…";
     install.disabled = !enabled;
@@ -762,11 +782,19 @@ $("copyReport").onclick = async () => {
 };
 $("appsRefresh").onclick = refreshApps;
 $("appsClose").onclick = () => { togglePanel(null); $("btnApps").focus(); };
-function confirmAction(target) {
-  if (confirming || !canUseApp(appClient(target)) || (target === "project" && !appState.cli)) return;
+function confirmAction(target, client = "cli") {
+  if (confirming) return;
+  terminalClient = client;
+  if (!canUseApp(appClient(target)) || (target === "project" && !appState[client])) return;
   confirming = target;
   if (target === "command") {
-    $("commandName").value = appState.commandName || "claude_work";
+    const agy = client === "agy";
+    const stem = agy ? "agy" : "claude";
+    $("commandName").placeholder = stem + "_work";
+    $("commandName").value = (agy ? appState.agyName : appState.commandName) || stem + "_work";
+    $("commandHint").textContent = "Префикс " + stem + "_ или " + stem + "-. Существующие файлы останутся без изменений.";
+    $("commandScope").textContent = appNames[client] + " работает с правами пользователя Mac. " +
+      (agy ? "Вход Google и настройки общие для всех профилей." : "Вход отдельный для каждого профиля.");
     $("zshPath").checked = false;
   }
   renderApps();
@@ -775,8 +803,10 @@ function confirmAction(target) {
 }
 for (const app of Object.keys(appNames)) {
   $(app + "Open").onclick = () => runApp(app, false);
-  $(app + "Install").onclick = () => confirmAction(app);
+  if (app !== "agy") $(app + "Install").onclick = () => confirmAction(app);
 }
+$("agyProject").onclick = () => confirmAction("project", "agy");
+$("agyCommand").onclick = () => confirmAction("command", "agy");
 $("projectOpen").onclick = () => confirmAction("project");
 $("commandCreate").onclick = () => confirmAction("command");
 $("commandName").oninput = () => { $("appsAccept").disabled = !validCommand(); };
@@ -784,21 +814,22 @@ $("commandName").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && confirming === "command" && validCommand()) $("appsAccept").click();
 });
 $("appsAccept").onclick = () => {
+  const client = terminalClient;
   if (confirming === "command") {
-    if (!canUseApp("cli") || !validCommand()) return;
+    if (!canUseApp(client) || !validCommand()) return;
     const name = $("commandName").value;
-    ui.apps({ ...appState, busy: "cli", message: "Создаём команду…", error: false });
-    send({ cmd: "appCommand", name, zshPath: !!$("zshPath").checked });
+    ui.apps({ ...appState, busy: client, message: "Создаём команду…", error: false });
+    send({ cmd: client === "agy" ? "appAgyCommand" : "appCommand", name, zshPath: !!$("zshPath").checked });
     return;
   }
   if (confirming !== "project") return runApp(confirming, true);
-  if (!canUseApp("cli") || !appState.cli) return;
-  ui.apps({ ...appState, busy: "cli", message: "Выберите папку проекта…", error: false });
-  send({ cmd: "appOpen", app: "project" });
+  if (!canUseApp(client) || !appState[client]) return;
+  ui.apps({ ...appState, busy: client, message: "Выберите папку проекта…", error: false });
+  send({ cmd: "appOpen", app: client === "agy" ? "agy-project" : "project" });
 };
 $("appsCancel").onclick = () => {
   if (!confirming) return;
-  const button = confirming === "command" ? "commandCreate" : confirming === "project" ? "projectOpen" : confirming + "Install";
+  const button = terminalClient === "agy" ? (confirming === "command" ? "agyCommand" : "agyProject") : confirming === "command" ? "commandCreate" : confirming === "project" ? "projectOpen" : confirming + "Install";
   confirming = "";
   renderApps();
   $(button).focus();

@@ -588,7 +588,8 @@ impl App {
                 self.toolbar_h = h.max(TOOLBAR_HEIGHT);
                 self.layout();
             }
-            "appCommand" => self.create_command(&s("name"), msg["zshPath"].as_bool()==Some(true)),
+            "appAgyCommand" => self.create_command(crate::mac_cli::Client::Agy, &s("name"), msg["zshPath"].as_bool()==Some(true)),
+            "appCommand" => self.create_command(crate::mac_cli::Client::Claude, &s("name"), msg["zshPath"].as_bool()==Some(true)),
             op @ ("appStatus" | "appInstall" | "appOpen") => self.app_action(op, &s("app")),
             "go" => self.navigate(normalize_input(&s("input"))),
             "home" => {

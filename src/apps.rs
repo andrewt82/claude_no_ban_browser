@@ -650,10 +650,13 @@ pub fn install_desktop(ctx: &Context) -> Result<()> {
 }
 
 pub fn handle(args: &[String]) -> Option<Result<i32>> {
+    use crate::mac_cli::{self, Client};
     match args.first().map(String::as_str) {
-        Some("--cli") => Some(crate::mac_cli::main(&args[1..])),
-        Some("--create-command") => Some(crate::mac_cli::wrappers::create_from_args(&args[1..])),
-        Some("--cli-network-probe") if args.len() == 1 => Some(crate::mac_cli::proxy::probe_direct()),
+        Some("--cli") => Some(mac_cli::main(Client::Claude, &args[1..])),
+        Some("--agy") => Some(mac_cli::main(Client::Agy, &args[1..])),
+        Some("--create-command") => Some(mac_cli::wrappers::create_from_args(Client::Claude, &args[1..])),
+        Some("--create-agy-command") => Some(mac_cli::wrappers::create_from_args(Client::Agy, &args[1..])),
+        Some("--cli-network-probe") if args.len() == 1 => Some(mac_cli::proxy::probe_direct()),
         Some("--desktop-mic-check") if args.len() == 1 => Some(crate::mac_view::mic_check().map(|_| 0)),
         Some("--desktop-backend") => Some(crate::mac_session::run(&args[1..]).map(|_| 0)),
         // The microphone usage description and grant belong to Claude Desktop only.

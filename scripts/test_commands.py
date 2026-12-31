@@ -32,8 +32,8 @@ def check(binary):
             profiles[name] = ident
             return ident
 
-        def create(*args, ok=True):
-            r = subprocess.run([binary, "--create-command", *args], env=env, capture_output=True,
+        def create(*args, ok=True, agy=False):
+            r = subprocess.run([binary, "--create-agy-command" if agy else "--create-command", *args], env=env, capture_output=True,
                                cwd=project, text=True, timeout=8)
             assert (r.returncode == 0) == ok, (args, r.returncode, r.stderr)
             return r.stdout
@@ -41,6 +41,11 @@ def check(binary):
         profile("us_harness", "US")
         profile("uae_harness", "AE")
         profile("shared", "DE", "http")
+        assert "agy_us" in create("us_harness", agy=True)
+        agy = (dest / "agy_us").read_text()
+        assert " --agy " in agy and profiles["us_harness"] in agy and "private-user" not in agy
+        create("us_harness", "claude_work", agy=True, ok=False)
+        create("us_harness", "agy_work", ok=False)
         original = dest / "claude_us"
         original.symlink_to("existing-launcher")
         (dest / "existing-launcher").write_text("untouched")
@@ -54,7 +59,7 @@ def check(binary):
             create("us_harness", bad, ok=False)
         assert original.is_symlink() and original.read_text() == "untouched"
         assert not (base / "claude_wrong").exists()
-        for name, command in [("us_harness", "claude_us_mb"), ("uae_harness", "claude_uae")]:
+        for name, command in [("us_harness", "claude_us_mb"), ("uae_harness", "claude_uae"), ("us_harness", "agy_us")]:
             path = dest / command
             assert stat.S_IMODE(path.stat().st_mode) == 0o700
             script = path.read_text()
@@ -73,7 +78,7 @@ def check(binary):
             args = ["--print", "two words", "a'b", '$HOME; echo nope', ""]
             r = subprocess.run([fixture, *args], cwd=project, capture_output=True, text=True, timeout=8)
             assert r.returncode == 37
-            assert r.stdout.splitlines() == [str(project),"--cli",name,"--store-id",profiles[name],*args]
+            assert r.stdout.splitlines() == [str(project),"--agy" if command == "agy_us" else "--cli",name,"--store-id",profiles[name],*args]
         profile("us_harness", "US")
         r = subprocess.run([dest / "claude_us_mb", "--version"], cwd=project, capture_output=True, text=True,
                            env={**env, "MINIBROWSER_HOME": str(project)}, timeout=8)

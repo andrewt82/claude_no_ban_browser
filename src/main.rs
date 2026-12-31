@@ -87,6 +87,8 @@ minibrowser --profile ИМЯ [URL]   сразу открыть профиль
 minibrowser --profile ИМЯ --proxy URL [--preset КОД]
                                   создать профиль (или сменить его прокси/страну)
 minibrowser --list-profiles | --list-presets | --version
+minibrowser --agy ИМЯ [--cwd ПУТЬ] [--] [параметры Antigravity CLI]
+minibrowser --create-agy-command ИМЯ [КОМАНДА]
 minibrowser --cli ИМЯ [--project ПУТЬ] [--] [параметры Claude Code для macOS]
 minibrowser --create-command ИМЯ [КОМАНДА]  создать команду в ~/.local/bin
 minibrowser --desktop-window       открыть окно выбора SSH-профиля
