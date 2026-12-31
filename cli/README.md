@@ -1,6 +1,10 @@
-# Claude Code для macOS
+# Claude Code и Antigravity CLI для macOS
 
-С версии 1.1.0 minibrowser запускает нативный Claude Code в Терминале. Для него достаточно macOS 14+, SSH-профиля и системной утилиты `sandbox-exec`. Podman нужен только графическому Claude Desktop.
+[Claude Code](#claude-code) · [Antigravity CLI](#antigravity-cli)
+
+## Claude Code
+
+С версии 1.1.0 minibrowser запускает нативный Claude Code в Терминале. Для него достаточно macOS 14+, SSH-профиля и системной утилиты `sandbox-exec`. Для установки Claude Code и проверки обновлений через minibrowser нужен GnuPG. Уже установленную подписанную версию можно запускать без него. Podman нужен только графическому Claude Desktop.
 
 ## Создание команды
 
@@ -76,7 +80,13 @@ claude_us --local-port 3000 --local-port 5432
 
 ## Antigravity CLI
 
-Установите [Antigravity CLI](https://antigravity.google/docs/cli/) отдельно и войдите в Google через обычный `agy`. minibrowser проверяет подпись Google у файла `~/.local/bin/agy`. Символические ссылки и другие расположения не поддерживаются. Установку и обновления выполняйте вне minibrowser.
+Для запуска установленного `agy` через minibrowser **не нужны GnuPG, Homebrew и Podman**.
+
+1. Если клиента ещё нет, установите [Antigravity CLI](https://antigravity.google/docs/cli/) отдельно. Проверьте версию командой `~/.local/bin/agy --version`.
+2. При необходимости войдите в Google через обычный `agy`. Этот вход будет общим для всех SSH-профилей.
+3. В панели **Приложения** нажмите **Проверить снова**. Если версия не появилась, проверьте путь и права файла, затем подпись Google.
+
+minibrowser принимает только исполняемый файл `~/.local/bin/agy`, принадлежащий текущему пользователю и недоступный для записи группе и остальным пользователям. Символические ссылки не поддерживаются. Перед запуском встроенная утилита macOS `codesign` проверяет подпись Google. Установка и обновление `agy` выполняются вне minibrowser.
 
 Откройте SSH-профиль и выберите **Приложения → Antigravity CLI — Терминал**. Можно открыть рабочую папку профиля, выбрать другую папку или создать команду с префиксом `agy_` или `agy-`. Например, для профиля `us_harness`:
 
@@ -85,6 +95,7 @@ mb=/Applications/minibrowser.app/Contents/MacOS/minibrowser
 "$mb" --create-agy-command us_harness agy_us
 agy_us --network-test
 agy_us --version
+agy_us models
 agy_us --cwd . --local-port 3000
 ```
 
